@@ -20,8 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class MainActivity : ComponentActivity() {
+	private val _permissionResultTick = MutableStateFlow(0)
+	private val permissionResultTick: StateFlow<Int> = _permissionResultTick.asStateFlow()
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge(
@@ -32,12 +38,36 @@ class MainActivity : ComponentActivity() {
 		setContent {
 			MaterialTheme(colorScheme = darkColorScheme()) {
 				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-					ViewfinderScreen()
+					ViewfinderScreen(
+						permissionResultTick = permissionResultTick,
+						onRequestDevicePermissions = ::requestDevicePermissions,
+					)
 				} else {
 					UnsupportedOsScreen()
 				}
 			}
 		}
+	}
+
+	private fun requestDevicePermissions(permissions: Array<String>, deviceId: Int) {
+		// Projected glasses use a separate virtual deviceId; standard phone permission requests do not grant glasses camera access.
+		requestPermissions(permissions, REQUEST_CODE_PROJECTED_PERMISSIONS, deviceId)
+	}
+
+	override fun onRequestPermissionsResult(
+		requestCode: Int,
+		permissions: Array<String>,
+		grantResults: IntArray,
+		deviceId: Int,
+	) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults, deviceId)
+		if (requestCode == REQUEST_CODE_PROJECTED_PERMISSIONS) {
+			_permissionResultTick.value += 1
+		}
+	}
+
+	private companion object {
+		const val REQUEST_CODE_PROJECTED_PERMISSIONS = 1001
 	}
 }
 

@@ -11,13 +11,17 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.camera.camera2.Camera2Config
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.CameraXConfig
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.ZoomState
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ExperimentalCameraProviderConfiguration
 import androidx.camera.lifecycle.LifecycleCameraProvider
 import androidx.camera.video.FallbackStrategy
@@ -110,6 +114,24 @@ class GlassesCameraController(
 	private var videoCapture: VideoCapture<Recorder>? = null
 	private var activeRecording: Recording? = null
 	private var zoomStateLiveData: LiveData<ZoomState>? = null
+	private var cameraStateLiveData: LiveData<CameraState>? = null
+
+	private val cameraStateObserver = Observer<CameraState> { state ->
+		val error = state.error
+		if (error != null) {
+			val message = when (error.code) {
+				CameraState.ERROR_CAMERA_IN_USE -> "Glasses camera is in use by another app."
+				CameraState.ERROR_MAX_CAMERAS_IN_USE -> "Too many cameras are currently open."
+				CameraState.ERROR_CAMERA_DISABLED -> "Glasses camera is disabled by policy or permissions."
+				CameraState.ERROR_CAMERA_FATAL_ERROR -> "Glasses camera encountered a fatal error."
+				CameraState.ERROR_DO_NOT_DISTURB_MODE_ENABLED -> "Disable Do Not Disturb to open the glasses camera."
+				else -> "Glasses camera error (code ${error.code})."
+			}
+			_uiState.update { it.copy(errorMessage = message) }
+		} else if (state.type == CameraState.Type.OPEN) {
+			_uiState.update { it.copy(errorMessage = null) }
+		}
+	}
 
 	private val zoomObserver = Observer<ZoomState> { zoomState ->
 		val isSupported = zoomState.maxZoomRatio > zoomState.minZoomRatio
@@ -137,6 +159,8 @@ class GlassesCameraController(
 			activeRecording = null
 			zoomStateLiveData?.removeObserver(zoomObserver)
 			zoomStateLiveData = null
+			cameraStateLiveData?.removeObserver(cameraStateObserver)
+			cameraStateLiveData = null
 			cameraProvider!!
 		} else {
 			release()
@@ -368,6 +392,9 @@ class GlassesCameraController(
 		zoomStateLiveData?.removeObserver(zoomObserver)
 		zoomStateLiveData = null
 
+		cameraStateLiveData?.removeObserver(cameraStateObserver)
+		cameraStateLiveData = null
+
 		runCatching { cameraProvider?.unbindAll() }
 
 		activeCamera = null
@@ -396,6 +423,11 @@ class GlassesCameraController(
 		requestedMode: CaptureMode,
 	) {
 		val preview = Preview.Builder()
+			.setResolutionSelector(
+				ResolutionSelector.Builder()
+					.setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+					.build(),
+			)
 			.build()
 			.apply { this.surfaceProvider = surfaceProvider }
 
@@ -454,7 +486,9 @@ class GlassesCameraController(
 		cameraSelector: CameraSelector,
 		preview: Preview,
 	): Camera? {
+		// Virtual glasses camera rejects mismatched stream aspect ratios; match Preview's 4:3 sensor aspect ratio.
 		val recorder = Recorder.Builder()
+			.setAspectRatio(AspectRatio.RATIO_4_3)
 			.setQualitySelector(
 				QualitySelector.from(
 					Quality.HD,
@@ -517,6 +551,11 @@ class GlassesCameraController(
 		val liveData = camera.cameraInfo.zoomState
 		zoomStateLiveData = liveData
 		liveData.observeForever(zoomObserver)
+
+		cameraStateLiveData?.removeObserver(cameraStateObserver)
+		val stateLiveData = camera.cameraInfo.cameraState
+		cameraStateLiveData = stateLiveData
+		stateLiveData.observeForever(cameraStateObserver)
 	}
 
 	private fun resolveGlassesCameraSelector(provider: LifecycleCameraProvider): CameraSelector? {

@@ -92,6 +92,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -102,6 +103,8 @@ private const val KEY_SHUTTER_CHIME = "shutter_chime_enabled"
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
 @Composable
 fun ViewfinderScreen(
+	permissionResultTick: StateFlow<Int>,
+	onRequestDevicePermissions: (Array<String>, Int) -> Unit,
 	modifier: Modifier = Modifier,
 ) {
 	val activityContext = LocalContext.current
@@ -118,6 +121,7 @@ fun ViewfinderScreen(
 
 	val sessionState by sessionMonitor.sessionState.collectAsStateWithLifecycle()
 	val cameraState by cameraController.uiState.collectAsStateWithLifecycle()
+	val permissionTick by permissionResultTick.collectAsStateWithLifecycle()
 
 	val snackbarHostState = remember { SnackbarHostState() }
 	var activeSurfaceProvider by remember { mutableStateOf<Preview.SurfaceProvider?>(null) }
@@ -142,29 +146,39 @@ fun ViewfinderScreen(
 		}
 	}
 
-	var hasCameraPermission by remember {
-		mutableStateOf(hostContext.hasPermission(Manifest.permission.CAMERA))
-	}
-	var hasAudioPermission by remember {
-		mutableStateOf(hostContext.hasPermission(Manifest.permission.RECORD_AUDIO))
-	}
+	var resumeTick by remember { mutableStateOf(0) }
 	var permissionRequestedOnce by remember { mutableStateOf(false) }
+	var promptedGlassesSessionId by remember { mutableStateOf<Long?>(null) }
 
-	val permissionLauncher = rememberLauncherForActivityResult(
-		contract = ActivityResultContracts.RequestMultiplePermissions(),
-	) { results ->
-		permissionRequestedOnce = true
-		hasCameraPermission = results[Manifest.permission.CAMERA]
-			?: hostContext.hasPermission(Manifest.permission.CAMERA)
-		hasAudioPermission = results[Manifest.permission.RECORD_AUDIO]
-			?: hostContext.hasPermission(Manifest.permission.RECORD_AUDIO)
+	val connectedSession = sessionState as? ProjectedSessionState.Connected
+
+	val hasHostCameraPermission = remember(hostContext, permissionTick, resumeTick) {
+		hostContext.hasPermission(Manifest.permission.CAMERA)
+	}
+	val hasHostAudioPermission = remember(hostContext, permissionTick, resumeTick) {
+		hostContext.hasPermission(Manifest.permission.RECORD_AUDIO)
 	}
 
-	DisposableEffect(lifecycleOwner, hostContext) {
+	// Device-aware permissions on Android XR glasses are scoped to the projected context's virtual deviceId.
+	val hasGlassesCameraPermission = remember(connectedSession, permissionTick, resumeTick) {
+		connectedSession?.projectedContext?.hasPermission(Manifest.permission.CAMERA) == true
+	}
+	val hasGlassesAudioPermission = remember(connectedSession, permissionTick, resumeTick) {
+		connectedSession?.projectedContext?.hasPermission(Manifest.permission.RECORD_AUDIO) == true
+	}
+	val hasAudioPermission = hasHostAudioPermission && hasGlassesAudioPermission
+
+	val hostPermissionLauncher = rememberLauncherForActivityResult(
+		contract = ActivityResultContracts.RequestMultiplePermissions(),
+	) {
+		permissionRequestedOnce = true
+		resumeTick += 1
+	}
+
+	DisposableEffect(lifecycleOwner) {
 		val observer = LifecycleEventObserver { _, event ->
 			if (event == Lifecycle.Event.ON_RESUME) {
-				hasCameraPermission = hostContext.hasPermission(Manifest.permission.CAMERA)
-				hasAudioPermission = hostContext.hasPermission(Manifest.permission.RECORD_AUDIO)
+				resumeTick += 1
 			}
 		}
 		lifecycleOwner.lifecycle.addObserver(observer)
@@ -177,10 +191,28 @@ fun ViewfinderScreen(
 		}
 	}
 
-	LaunchedEffect(sessionState, hasCameraPermission, activeSurfaceProvider, cameraState.captureMode) {
-		val connected = sessionState as? ProjectedSessionState.Connected
+	LaunchedEffect(connectedSession?.sessionId, hasHostCameraPermission, hasGlassesCameraPermission) {
+		val connected = connectedSession ?: return@LaunchedEffect
+		if (hasHostCameraPermission && !hasGlassesCameraPermission && promptedGlassesSessionId != connected.sessionId) {
+			promptedGlassesSessionId = connected.sessionId
+			permissionRequestedOnce = true
+			onRequestDevicePermissions(
+				arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
+				connected.projectedContext.deviceId,
+			)
+		}
+	}
+
+	LaunchedEffect(
+		connectedSession?.sessionId,
+		hasHostCameraPermission,
+		hasGlassesCameraPermission,
+		activeSurfaceProvider,
+		cameraState.captureMode,
+	) {
+		val connected = connectedSession
 		val provider = activeSurfaceProvider
-		if (connected != null && hasCameraPermission && provider != null) {
+		if (connected != null && hasHostCameraPermission && hasGlassesCameraPermission && provider != null) {
 			cameraController.bindSession(
 				sessionId = connected.sessionId,
 				projectedContext = connected.projectedContext,
@@ -188,7 +220,7 @@ fun ViewfinderScreen(
 				surfaceProvider = provider,
 				captureMode = cameraState.captureMode,
 			)
-		} else if (connected == null || !hasCameraPermission) {
+		} else if (connected == null || !hasHostCameraPermission || !hasGlassesCameraPermission) {
 			cameraController.release()
 		}
 	}
@@ -211,7 +243,8 @@ fun ViewfinderScreen(
 		}
 	}
 
-	val isConnected = sessionState is ProjectedSessionState.Connected
+	val isConnected = connectedSession != null
+	val hasAllCameraPermissions = hasHostCameraPermission && hasGlassesCameraPermission
 	val currentZoom by rememberUpdatedState(cameraState.zoom)
 
 	Box(
@@ -219,7 +252,7 @@ fun ViewfinderScreen(
 			.fillMaxSize()
 			.background(Color.Black),
 	) {
-		if (hasCameraPermission && isConnected) {
+		if (hasAllCameraPermissions && isConnected) {
 			Box(
 				modifier = Modifier
 					.fillMaxSize()
@@ -253,16 +286,29 @@ fun ViewfinderScreen(
 			}
 		} else {
 			ViewfinderEmptyState(
-				hasCameraPermission = hasCameraPermission,
+				hasHostCameraPermission = hasHostCameraPermission,
+				hasGlassesCameraPermission = hasGlassesCameraPermission,
 				permissionRequestedOnce = permissionRequestedOnce,
 				sessionState = sessionState,
 				onRequestPermissions = {
-					permissionLauncher.launch(
-						arrayOf(
-							Manifest.permission.CAMERA,
-							Manifest.permission.RECORD_AUDIO,
-						),
-					)
+					permissionRequestedOnce = true
+					val connected = connectedSession
+					if (!hasHostCameraPermission) {
+						hostPermissionLauncher.launch(
+							arrayOf(
+								Manifest.permission.CAMERA,
+								Manifest.permission.RECORD_AUDIO,
+							),
+						)
+					} else if (connected != null && !hasGlassesCameraPermission) {
+						onRequestDevicePermissions(
+							arrayOf(
+								Manifest.permission.CAMERA,
+								Manifest.permission.RECORD_AUDIO,
+							),
+							connected.projectedContext.deviceId,
+						)
+					}
 				},
 				onOpenSettings = { hostContext.openAppSettings() },
 				modifier = Modifier
@@ -342,11 +388,19 @@ fun ViewfinderScreen(
 			BottomControlBar(
 				sessionState = sessionState,
 				cameraState = cameraState,
-				canShoot = isConnected && hasCameraPermission && cameraState.isBound,
+				canShoot = isConnected && hasAllCameraPermissions && cameraState.isBound,
 				onExposureChange = cameraController::setExposureIndex,
 				onSelectMode = { mode ->
 					if (mode == CaptureMode.VIDEO && !hasAudioPermission) {
-						permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+						val connected = connectedSession
+						if (!hasHostAudioPermission) {
+							hostPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+						} else if (connected != null && !hasGlassesAudioPermission) {
+							onRequestDevicePermissions(
+								arrayOf(Manifest.permission.RECORD_AUDIO),
+								connected.projectedContext.deviceId,
+							)
+						}
 					}
 					cameraController.setCaptureMode(mode)
 				},
@@ -747,20 +801,22 @@ private fun ZoomIndicatorPill(
 
 @Composable
 private fun ViewfinderEmptyState(
-	hasCameraPermission: Boolean,
+	hasHostCameraPermission: Boolean,
+	hasGlassesCameraPermission: Boolean,
 	permissionRequestedOnce: Boolean,
 	sessionState: ProjectedSessionState,
 	onRequestPermissions: () -> Unit,
 	onOpenSettings: () -> Unit,
 	modifier: Modifier = Modifier,
 ) {
+	val needsGlassesPermission = sessionState is ProjectedSessionState.Connected && !hasGlassesCameraPermission
 	Column(
 		modifier = modifier,
 		verticalArrangement = Arrangement.Center,
 		horizontalAlignment = Alignment.CenterHorizontally,
 	) {
 		when {
-			!hasCameraPermission -> {
+			!hasHostCameraPermission || needsGlassesPermission -> {
 				Icon(
 					imageVector = Icons.Rounded.CameraAlt,
 					contentDescription = null,
@@ -769,21 +825,35 @@ private fun ViewfinderEmptyState(
 				)
 				Spacer(modifier = Modifier.height(16.dp))
 				Text(
-					text = "Camera Access Required",
+					text = if (needsGlassesPermission && hasHostCameraPermission) {
+						"Glasses Camera Access Required"
+					} else {
+						"Camera Access Required"
+					},
 					color = Color.White,
 					style = MaterialTheme.typography.titleLarge,
 					textAlign = TextAlign.Center,
 				)
 				Spacer(modifier = Modifier.height(8.dp))
 				Text(
-					text = "Allow camera access to stream the live viewfinder from your Warby Parker Reid glasses. Microphone access is optional for video sound.",
+					text = if (needsGlassesPermission && hasHostCameraPermission) {
+						"Android XR requires separate camera permission for your Warby Parker Reid glasses before the live feed can start."
+					} else {
+						"Allow camera access to stream the live viewfinder from your Warby Parker Reid glasses. Microphone access is optional for video sound."
+					},
 					color = Color(0xFFB8BDC7),
 					style = MaterialTheme.typography.bodyMedium,
 					textAlign = TextAlign.Center,
 				)
 				Spacer(modifier = Modifier.height(20.dp))
 				Button(onClick = onRequestPermissions) {
-					Text(text = "Grant Permissions")
+					Text(
+						text = if (needsGlassesPermission && hasHostCameraPermission) {
+							"Allow Glasses Camera"
+						} else {
+							"Grant Permissions"
+						},
+					)
 				}
 				if (permissionRequestedOnce) {
 					Spacer(modifier = Modifier.height(8.dp))
