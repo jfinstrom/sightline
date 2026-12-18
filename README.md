@@ -1,23 +1,33 @@
 # Sightline
 
-A live host-phone viewfinder and camera controller for **Warby Parker Reid** audio-only Android XR glasses paired with a **Pixel 11 Pro**, built with Jetpack Compose, Material 3, Jetpack Projected (`androidx.xr.projected`), and CameraX.
+A live host-phone viewfinder and camera controller for **Android XR intelligent eyewear** (such as audio-only / displayless smart glasses) paired with a compatible Android host phone, built with Jetpack Compose, Material 3, Jetpack Projected (`androidx.xr.projected`), and CameraX.
 
-> [!CAUTION]
-> **Certified AI Slop Warning**
+It should work with any intelligent eyewear device that supports the Android XR Jetpack Projected and CameraX SDKs.
+
+> [!WARNING]
+> **Certified AI Slop Notice (Now Actually Built & Run!)**
 >
-> Treat this repository as **unverified, vibe-coded AI slop**. It was generated end-to-end by an AI coding assistant against alpha Android XR APIs (`androidx.xr.projected:projected:1.0.0-alpha16`) without being compiled or field-tested on physical Warby Parker Reid + Pixel 11 Pro hardware.
+> Treat this repository as **experimental, vibe-coded AI slop**. It was written and debugged by an AI coding assistant against alpha Android XR APIs (`androidx.xr.projected:projected:1.0.0-alpha16`).
 >
-> - Expect broken imports, alpha API churn, emulator quirks, and subtle hardware bugs.
-> - Do **not** ship this to production, rely on it for anything important, or assume it represents Google/Warby Parker best practices.
-> - If it compiles and actually streams your glasses' camera to your phone, consider that a pleasant surprise.
+> - **What's real:** It compiles cleanly in CI and locally, passes Android Lint, installs via ADB, and has been run on real hardware with live camera streaming from paired glasses.
+> - **What's still slop:** Expect rough edges, alpha SDK breaking changes, untested device combinations, and quirky error handling.
+> - Do **not** ship this to production, rely on it for anything critical, or treat it as official Android XR / vendor guidance.
 
-## What It Tries to Do
+## Tested Hardware
 
-Because Warby Parker Reid glasses are audio-only (no display), Sightline runs its UI on the host Pixel 11 Pro and pulls the camera stream from the paired glasses over Jetpack Projected:
+- **Host Phone:** Pixel 11 running Android 17
+- **Intelligent Eyewear:** Warby Parker Reid glasses
+
+Other Android 16+ (API 36 / `BAKLAVA`) phones and Android XR intelligent eyewear devices supporting Jetpack Projected should work, but have not been tested.
+
+## What It Does
+
+For audio-only or displayless intelligent eyewear, Sightline keeps the entire viewfinder UI on the host phone while streaming the camera feed from the paired glasses over Jetpack Projected:
 
 - **Projected Connection Monitoring** (`ProjectedSessionMonitor.kt`): Observes `ProjectedContext.isProjectedDeviceConnected(...)` with `distinctUntilChanged()` and `collectLatest`. Creates a projected context only while connected, immediately tears down CameraX on disconnect, and acquires a fresh projected context on reconnect.
+- **Device-Scoped Permissions & Companion Policy** (`MainActivity.kt`, `ProjectedAnchorActivity.kt`): Requests runtime `CAMERA` / `RECORD_AUDIO` permissions for both the host phone and the glasses' virtual `deviceId`, and declares a non-launcher `XR_PROJECTED` anchor activity required by Android XR Glasses Companion to authorize virtual camera frame delivery.
 - **Host-Phone Media & Prefs** (`ProjectedContext.createHostDeviceContext`): Keeps `MediaStore` writes (`Pictures/Sightline`, `Movies/Sightline`), `SharedPreferences`, and UI resources bound to the host phone context rather than `applicationContext`.
-- **Per-Device CameraX Binding** (`GlassesCameraController.kt`): Uses `LifecycleCameraProvider.createInstance(projectedContext, config)` instead of the process-wide `ProcessCameraProvider` singleton so reconnects with a new virtual `deviceId` don't get stuck on a stale context.
+- **Per-Device CameraX Binding** (`GlassesCameraController.kt`): Uses `LifecycleCameraProvider.createInstance(projectedContext, config)` instead of the process-wide `ProcessCameraProvider` singleton so reconnects with a new virtual `deviceId` don't get stuck on a stale context, aligns Photo/Video streams to a matching `4:3` aspect ratio for virtual camera compatibility, and surfaces `CameraState` errors in the UI.
 - **Phone Viewfinder UI** (`ViewfinderScreen.kt`):
 	- Full-screen Compose `PreviewView` with pinch-to-zoom and zoom pill when `zoomState` is supported.
 	- Bottom control bar with connection status pill (`Connected` / `Waiting for glasses` / `Reconnecting`), tactile shutter button (haptic feedback + optional brief chime cue), runtime-discovered exposure compensation slider, and Photo / Video mode toggle (behind `FeatureFlags.ENABLE_VIDEO_CAPTURE`, with graceful fallback to Photo mode if `VideoCapture` is unsupported).
@@ -25,8 +35,8 @@ Because Warby Parker Reid glasses are audio-only (no display), Sightline runs it
 
 ## Requirements
 
-- **Host Phone**: Android 16 (API 36 / `BAKLAVA`) or higher (e.g., Pixel 11 Pro) with Android XR projected runtime.
-- **Glasses**: Paired Warby Parker Reid Android XR glasses (or Android XR AI Glasses emulator).
+- **Host Phone**: Android 16 (API 36 / `BAKLAVA`) or higher with the Android XR projected runtime / Glasses Companion installed.
+- **Intelligent Eyewear**: Any paired Android XR glasses supporting Jetpack Projected camera access (or the Android XR AI Glasses emulator).
 - **Toolchain**: JDK 17+, Gradle 9.3.1+, Android SDK Platform 37 (`compileSdk = 37`).
 
 ## Project Layout
@@ -44,6 +54,7 @@ sightline/
 │           ├── FeatureFlags.kt
 │           ├── GlassesCameraController.kt
 │           ├── MainActivity.kt
+│           ├── ProjectedAnchorActivity.kt
 │           ├── ProjectedSessionMonitor.kt
 │           └── ViewfinderScreen.kt
 ├── build.gradle.kts
@@ -59,7 +70,7 @@ sightline/
 Push this repo to GitHub:
 
 - **CI Build (`android-ci.yml`)**: Automatically runs `assembleDebug` and `lintDebug` on every push to `main`, pull request, or manual `workflow_dispatch`, and uploads the debug APK and lint report as workflow artifacts.
-- **Tag Release (`release.yml`)**: Pushing a tag like `v0.1.0` (or triggering manually) builds debug and unsigned release APKs and attaches them to a GitHub Release.
+- **Tag Release (`release.yml`)**: Pushing a tag like `v0.1.1` (or triggering manually) builds debug and unsigned release APKs and attaches them to a GitHub Release.
 
 ### Local Build
 
