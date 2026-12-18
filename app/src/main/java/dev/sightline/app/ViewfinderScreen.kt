@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -292,7 +293,7 @@ fun ViewfinderScreen(
 			onToggleChime = {
 				val next = !isChimeEnabled
 				isChimeEnabled = next
-				hostPrefs.edit().putBoolean(KEY_SHUTTER_CHIME, next).apply()
+				hostPrefs.edit { putBoolean(KEY_SHUTTER_CHIME, next) }
 			},
 			modifier = Modifier
 				.align(Alignment.TopCenter)

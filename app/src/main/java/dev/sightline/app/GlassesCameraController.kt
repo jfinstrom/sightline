@@ -90,6 +90,7 @@ data class CameraUiState(
 	val errorMessage: String? = null,
 )
 
+@androidx.annotation.OptIn(ExperimentalCameraProviderConfiguration::class)
 class GlassesCameraController(
 	private val hostDeviceContext: Context,
 ) {
@@ -124,7 +125,6 @@ class GlassesCameraController(
 		}
 	}
 
-	@androidx.annotation.OptIn(ExperimentalCameraProviderConfiguration::class)
 	suspend fun bindSession(
 		sessionId: Long,
 		projectedContext: Context,
