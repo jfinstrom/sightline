@@ -27,7 +27,7 @@ Because Warby Parker Reid glasses are audio-only (no display), Sightline runs it
 
 - **Host Phone**: Android 16 (API 36 / `BAKLAVA`) or higher (e.g., Pixel 11 Pro) with Android XR projected runtime.
 - **Glasses**: Paired Warby Parker Reid Android XR glasses (or Android XR AI Glasses emulator).
-- **Toolchain**: JDK 17+, Gradle 9.1.0+, Android SDK Platform 36.
+- **Toolchain**: JDK 17+, Gradle 9.3.1+, Android SDK Platform 37 (`compileSdk = 37`).
 
 ## Project Layout
 
@@ -63,13 +63,13 @@ Push this repo to GitHub:
 
 ### Local Build
 
-Open the `sightline` folder in Android Studio (Gradle 9.1.0 / AGP 9.0.1) or run with Gradle 9.1+:
+Open the `sightline` folder in Android Studio (Gradle 9.3.1 / AGP 9.1.0) or run with Gradle 9.3+:
 
 ```bash
 gradle assembleDebug lintDebug
 ```
 
-If you want a local `./gradlew` wrapper script committed to the repo, run `gradle wrapper --gradle-version 9.1.0` once on a machine with Gradle installed.
+If you want a local `./gradlew` wrapper script committed to the repo, run `gradle wrapper --gradle-version 9.3.1` once on a machine with Gradle installed.
 
 ## License
 

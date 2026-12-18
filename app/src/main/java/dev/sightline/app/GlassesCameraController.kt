@@ -124,7 +124,7 @@ class GlassesCameraController(
 		}
 	}
 
-	@OptIn(ExperimentalCameraProviderConfiguration::class)
+	@androidx.annotation.OptIn(ExperimentalCameraProviderConfiguration::class)
 	suspend fun bindSession(
 		sessionId: Long,
 		projectedContext: Context,
