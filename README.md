@@ -1,3 +1,7 @@
+<p align="center">
+	<img src="docs/sightline-logo.png" alt="Sightline Logo" width="240" />
+</p>
+
 # Sightline
 
 A live host-phone viewfinder and camera controller for **Android XR intelligent eyewear** (such as audio-only / displayless smart glasses) paired with a compatible Android host phone, built with Jetpack Compose, Material 3, Jetpack Projected (`androidx.xr.projected`), and CameraX.
